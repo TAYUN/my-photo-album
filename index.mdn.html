@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <title>相册</title>
+    <script src="https://cdn.jsdelivr.net/npm/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  </head>
+  <body class="bg-[#0f0f13] text-[#f5f6fa] font-sans h-full m-0">
+    <div id="app"></div>
+
+    <script>
+      const { createApp, ref, watch, nextTick, onMounted } = Vue;
+
+      const LS_KEY = "my-photo-album-images";
+      const DATA_VERSION = "v1.1";
+
+      function loadImages() {
+        const defaultImages = [
+          "https://tangyy-1310903849.cos.ap-guangzhou.myqcloud.com/test/2.jpg",
+          "https://tangyy-1310903849.cos.ap-guangzhou.myqcloud.com/blog/5.jpg",
+          "https://tangyy-1310903849.cos.ap-guangzhou.myqcloud.com/blog/tiger.webp",
+          "https://tangyy-1310903849.cos.ap-guangzhou.myqcloud.com/blog/avatar.gif",
+          "https://tangyy-1310903849.cos.ap-guangzhou.myqcloud.com/blog/2.jpg",
+          "https://tangyy-1310903849.cos.ap-guangzhou.myqcloud.com/test/2.jpg",
+          "https://tangyy-1310903849.cos.ap-guangzhou.myqcloud.com/test/1.jpg",
+        ];
+
+        try {
+          localStorage.setItem(LS_KEY, JSON.stringify(defaultImages));
+          return defaultImages;
+        } catch (e) {
+          return defaultImages;
+        }
+      }
+
+      const AlbumGrid = {
+        props: { images: { type: Array, required: true } },
+        emits: ["open"],
+        template: /*html*/ `
+        <div class="page w-full h-screen">
+          <div class="grid grid-cols-2 gap-3 p-4 overflow-y-auto h-full">
+            <div class="card relative bg-[#181a20] rounded-lg overflow-hidden shadow-2xl cursor-pointer" v-for="(src, i) in images" :key="i" @click="$emit('open', i)">
+              <img :src="src" alt="photo" class="w-full h-full object-cover aspect-[1/1] transition-transform duration-300 ease-in-out hover:scale-95" />
+            </div>
+          </div>
+        </div>
+      `,
+      };
+
+      const AlbumPreview = {
+        props: { images: { type: Array, required: true }, index: { type: Number, default: 0 } },
+        emits: ["close"],
+        setup(props, { emit }) {
+          const currentIndex = ref(props.index || 0);
+          watch(
+            () => props.index,
+            v => (currentIndex.value = v)
+          );
+
+          const stripRef = ref(null);
+          const thumbRefs = ref([]);
+
+          function centerActive() {
+            const c = stripRef.value;
+            const el = thumbRefs.value[currentIndex.value];
+            if (!c || !el) return;
+            const left = el.offsetLeft;
+            const w = el.offsetWidth;
+            c.scrollLeft = left + w / 2 - c.clientWidth / 2;
+          }
+
+          watch(currentIndex, () => nextTick(centerActive));
+
+          const heroStyle = ref({});
+          let startX = 0;
+          let currentX = 0;
+          let dragging = false;
+
+          function onStart(e) {
+            const t = e.touches ? e.touches[0] : e;
+            startX = t.clientX;
+            currentX = startX;
+            dragging = true;
+            heroStyle.value = { transition: "none" };
+          }
+
+          function onMove(e) {
+            if (!dragging) return;
+            const t = e.touches ? e.touches[0] : e;
+            currentX = t.clientX;
+            const delta = currentX - startX;
+            heroStyle.value = { transition: "none", transform: `translateX(${delta}px)` };
+            if (e.cancelable) e.preventDefault();
+          }
+
+          function onEnd() {
+            if (!dragging) return;
+            dragging = false;
+            const delta = currentX - startX;
+            const threshold = 30;
+            heroStyle.value = { transition: "transform 0.3s ease" };
+
+            if (delta < -threshold && currentIndex.value < props.images.length - 1) {
+              heroStyle.value.transform = "translateX(-100vw)";
+              setTimeout(() => {
+                currentIndex.value++;
+                heroStyle.value = { transform: "translateX(0)" };
+              }, 300);
+            } else if (delta > threshold && currentIndex.value > 0) {
+              heroStyle.value.transform = "translateX(100vw)";
+              setTimeout(() => {
+                currentIndex.value--;
+                heroStyle.value = { transform: "translateX(0)" };
+              }, 300);
+            } else {
+              heroStyle.value = { transform: "translateX(0)" };
+            }
+          }
+
+          function jump(i) {
+            currentIndex.value = i;
+          }
+
+          function close() {
+            emit("close");
+          }
+
+          onMounted(() => nextTick(centerActive));
+
+          return { currentIndex, stripRef, thumbRefs, onStart, onMove, onEnd, jump, close, heroStyle };
+        },
+        template: /*html*/ `
+        <div class="viewer absolute inset-0 bg-black flex items-center justify-center">
+          <div class="top-bar absolute top-0 left-0 right-0 p-3 flex items-center justify-between bg-gradient-to-b from-black via-black/80 to-transparent z-10">
+            <button class="btn-close w-9 h-9 rounded-full grid place-items-center bg-white/10 border border-white/25 text-white text-lg" @click="close">✕</button>
+            <div class="tip-save text-white/60 text-xs pointer-events-none">长按图片保存</div>
+            <div style="width: 38px"></div>
+          </div>
+          <div class="hero-wrap absolute inset-0 flex items-center justify-center z-1" @touchstart="onStart" @touchmove="onMove" @touchend="onEnd" @mousedown="onStart" @mousemove="onMove" @mouseup="onEnd">
+            <img class="hero max-w-full max-h-[calc(100vh-140px)] w-auto h-auto object-contain" :src="images[currentIndex]" :style="heroStyle" @click.stop alt="preview" />
+            <div class="nav-zone nav-left absolute top-0 bottom-0 left-0 flex items-center justify-center text-white text-3xl opacity-0 hover:opacity-100 cursor-pointer z-2">‹</div>
+            <div class="nav-zone nav-right absolute top-0 bottom-0 right-0 flex items-center justify-center text-white text-3xl opacity-0 hover:opacity-100 cursor-pointer z-2">›</div>
+          </div>
+          <div class="bottom-wrap absolute left-0 right-0 bottom-0 p-4 bg-gradient-to-t from-black/75 to-transparent z-10">
+            <div class="thumb-strip flex gap-2 overflow-x-auto pb-1" ref="stripRef">
+              <div class="thumb flex-none w-16 h-16 rounded-lg overflow-hidden border-2 border-transparent opacity-70 transition-opacity duration-200 ease-in-out transform hover:opacity-100" v-for="(src, i) in images" :key="i" :class="{ 'opacity-100 scale-105 border-white': i === currentIndex }" :ref="el => thumbRefs[i] = el" @click="jump(i)">
+                <img :src="src" alt="thumb" class="w-full h-full object-cover" />
+              </div>
+            </div>
+          </div>
+        </div>
+      `,
+      };
+
+      createApp({
+        components: { AlbumGrid, AlbumPreview },
+        setup() {
+          const images = ref(loadImages());
+          const view = ref("grid");
+          const startIndex = ref(0);
+          function open(i) {
+            startIndex.value = i;
+            view.value = "preview";
+            try {
+              history.pushState({ v: "preview", i }, "");
+            } catch (e) {}
+          }
+          function close() {
+            try {
+              history.state ? history.back() : (view.value = "grid");
+            } catch (e) {
+              view.value = "grid";
+            }
+          }
+          onMounted(() => {
+            try {
+              localStorage.setItem(LS_KEY, JSON.stringify(images.value));
+            } catch (e) {}
+            window.addEventListener("popstate", () => {
+              view.value = "grid";
+            });
+          });
+          watch(
+            images,
+            v => {
+              try {
+                localStorage.setItem(LS_KEY, JSON.stringify(v));
+              } catch (e) {}
+            },
+            { deep: true }
+          );
+          return { images, view, startIndex, open, close };
+        },
+        template: /*html*/ `
+        <div class="app min-h-screen">
+          <album-grid v-if="view === 'grid'" :images="images" @open="open" />
+          <album-preview v-else :images="images" :index="startIndex" @close="close" />
+        </div>
+      `,
+      }).mount("#app");
+    </script>
+  </body>
+</html>
